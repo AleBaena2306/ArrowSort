@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace ArrowSort.Core
 {
-    public enum TapResult { Ignored, Blocked, Released, Won, Lost }
+    public enum TapResult { Ignored, Blocked, Frozen, Released, Won, Lost }
     public enum PlayState { Playing, Won, Lost }
 
     // Qué pasó con la arena en un toque, en orden, para que la vista lo anime:
@@ -54,6 +54,9 @@ namespace ArrowSort.Core
         public int Collisions { get; private set; }
         public int ReservePeak { get; private set; }
         public bool LostByHearts { get; private set; }
+        public int Exits { get; private set; }                 // flechas que han salido (para el hielo)
+        public readonly int[] ExitsByColor = new int[16];      // por color (para los candados)
+        public readonly bool[] Revealed;                       // «?» ya descubiertas
 
         private readonly int[] occ;
         private readonly Stack<Snapshot> history = new Stack<Snapshot>();
@@ -63,7 +66,8 @@ namespace ArrowSort.Core
         {
             public bool[] Alive, Filled;
             public List<ReserveSlot> Reserve;
-            public int Capacity;
+            public int Capacity, Exits;
+            public int[] ExitsByColor;
         }
 
         public GameState(LevelData level, Rules rules = null)
@@ -72,6 +76,7 @@ namespace ArrowSort.Core
             Rules = rules ?? new Rules();
             Picture = new PictureState(level.Picture);
             Alive = new bool[level.Arrows.Count];
+            Revealed = new bool[level.Arrows.Count];
             for (int i = 0; i < Alive.Length; i++) Alive[i] = true;
             ReserveCapacity = level.ReserveSlots;
             HeartsLeft = Rules.Hearts;
@@ -79,6 +84,20 @@ namespace ArrowSort.Core
             ExtraSlotsLeft = Rules.ExtraSlots;
             occ = new int[level.BoardSize * level.BoardSize];
             RebuildOccupancy();
+            UpdateReveals();
+        }
+
+        // Cuánto le falta a una flecha para poder moverse por hielo o candado (0 = libre de mecánicas)
+        public int IceLeft(int arrow) => Math.Max(0, Level.Arrows[arrow].Ice - Exits);
+        public int LockLeft(int arrow) => Math.Max(0, Level.Arrows[arrow].Lock - ExitsByColor[Level.Arrows[arrow].Color]);
+        public bool IsFrozen(int arrow) => IceLeft(arrow) > 0 || LockLeft(arrow) > 0;
+
+        // Una «?» se descubre en cuanto tiene el camino libre, y ya no se vuelve a tapar
+        private void UpdateReveals()
+        {
+            for (int i = 0; i < Alive.Length; i++)
+                if (!Revealed[i] && (!Level.Arrows[i].Mystery || (Alive[i] && PathLength(i, out int b) >= 0 && b < 0)))
+                    Revealed[i] = true;
         }
 
         public int Size => Level.BoardSize;
@@ -102,12 +121,14 @@ namespace ArrowSort.Core
             return k;
         }
 
-        public bool CanExit(int arrow) => Alive[arrow] && PathLength(arrow, out int b) >= 0 && b < 0;
+        public bool CanExit(int arrow) => Alive[arrow] && !IsFrozen(arrow) && PathLength(arrow, out int b) >= 0 && b < 0;
 
         public TapResult Tap(int arrow)
         {
             LastSteps.Clear();
             if (State != PlayState.Playing || arrow < 0 || arrow >= Alive.Length || !Alive[arrow]) return TapResult.Ignored;
+
+            if (IsFrozen(arrow)) return TapResult.Frozen;   // hielo o candado: tiembla, sin castigo
 
             PathLength(arrow, out int blocker);
             if (blocker >= 0)
@@ -127,6 +148,10 @@ namespace ArrowSort.Core
             foreach (var cell in Level.Arrows[arrow].Cells) occ[cell.R * Size + cell.C] = -1;
 
             var a = Level.Arrows[arrow];
+            Exits++;
+            ExitsByColor[a.Color]++;
+            Revealed[arrow] = true;
+            UpdateReveals();
             Pour(a.Color, a.Amount, -1);
             if (overflow) { State = PlayState.Lost; return TapResult.Lost; }
 
@@ -206,6 +231,8 @@ namespace ArrowSort.Core
             Filled = (bool[])Picture.Filled.Clone(),
             Reserve = Reserve.ConvertAll(s => new ReserveSlot { Color = s.Color, Units = s.Units }),
             Capacity = ReserveCapacity,
+            Exits = Exits,
+            ExitsByColor = (int[])ExitsByColor.Clone(),
         };
 
         private void Restore(Snapshot s)
@@ -215,6 +242,8 @@ namespace ArrowSort.Core
             Reserve.Clear();
             Reserve.AddRange(s.Reserve);
             ReserveCapacity = Math.Max(ReserveCapacity, s.Capacity);
+            Exits = s.Exits;
+            Array.Copy(s.ExitsByColor, ExitsByColor, ExitsByColor.Length);
             overflow = false;
             LastSteps.Clear();
             RebuildOccupancy();

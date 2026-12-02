@@ -22,7 +22,8 @@ namespace ArrowSort
         private Canvas canvas;
         private CanvasScaler scaler;
         private RectTransform root, column, stage, fxLayer;
-        private Text title, levelLabel, hint, footer;
+        private Text levelLabel, hint, footer, hardTagText;
+        private Ui.ToyButton livesPill, coinsPill;
         private Image hardTagBg;
         private RectTransform hardTag;
         private Ui.ToyButton undoBtn, slotBtn, restartBtn;
@@ -66,13 +67,14 @@ namespace ArrowSort
             Ui.Stretch(root);
             column = Ui.Node("Column", root);
 
-            title = Ui.Text("Title", column, "Arrow Sort", 62, Look.Ink, black: true, align: TextAnchor.MiddleLeft);
+            livesPill = Ui.Button("Lives", column, "5", Look.Plate, Look.Ink, 40, () => { if (!overlayOpen && !prog.HasLife) ShowNoLives(); });
+            coinsPill = Ui.Button("Coins", column, "300", Look.Plate, Look.Ink, 40, () => { if (!overlayOpen || noLivesOpen) ShowShop(); });
             hardTag = Ui.Node("HardTag", column);
             hardTagBg = Ui.Rounded("Bg", hardTag, Look.Danger, 30);
             Ui.Stretch((RectTransform)hardTagBg.transform);
-            var tagText = Ui.Text("Text", hardTag, "Difícil", 36, Color.white, black: true);
-            Ui.Stretch((RectTransform)tagText.transform);
-            levelLabel = Ui.Text("Level", column, "Nivel 1", 46, Look.Ink, align: TextAnchor.MiddleRight);
+            hardTagText = Ui.Text("Text", hardTag, "Difícil", 34, Color.white, black: true);
+            Ui.Stretch((RectTransform)hardTagText.transform);
+            levelLabel = Ui.Text("Level", column, "Nivel 1", 50, Look.Ink, black: true);
             hint = Ui.Text("Hint", column, "", 40, new Color(Look.Ink.r, Look.Ink.g, Look.Ink.b, 0.85f));
 
             stage = Ui.Node("Stage", column);
@@ -97,9 +99,9 @@ namespace ArrowSort
 
             fxLayer = Ui.Node("Fx", stage);
 
-            undoBtn = Ui.Button("Undo", column, "Deshacer · 3", Look.Ink, Look.Cream, 42, DoUndo);
-            slotBtn = Ui.Button("Slot", column, "+1 reserva", Look.Ink, Look.Cream, 42, DoExtraSlot);
-            restartBtn = Ui.Button("Restart", column, "Reiniciar", Look.Ink, Look.Cream, 42, Restart);
+            undoBtn = Ui.Button("Undo", column, "Deshacer", Look.Ink, Look.Cream, 40, UseUndo);
+            slotBtn = Ui.Button("Slot", column, "+1 reserva", Look.Ink, Look.Cream, 40, UseSlot);
+            restartBtn = Ui.Button("Restart", column, "Reiniciar", Look.Ink, Look.Cream, 40, AskRestart);
             footer = Ui.Text("Footer", column, "Kovu's Pride · prototipo", 30, new Color(Look.Ink.r, Look.Ink.g, Look.Ink.b, 0.6f));
 
             // Superposición de victoria / derrota
@@ -133,10 +135,12 @@ namespace ArrowSort
             Ui.Place(column, full.x / 2, top + H / 2, W, H);
 
             float pad = 36;
-            Ui.Place((RectTransform)title.transform, pad + 220, 70, 440, 100);
-            Ui.Place(hardTag, pad + 500, 70, 160, 64);
-            Ui.Place((RectTransform)levelLabel.transform, W - pad - 260, 70, 520, 90);
-            Ui.Place((RectTransform)hint.transform, W / 2, 150, W - 2 * pad, 64);
+            float pillW = Mathf.Min(270, (W - 2 * pad) * 0.3f);
+            Ui.PlaceButton(livesPill, pad + pillW / 2, 62, pillW, 86);
+            Ui.PlaceButton(coinsPill, W - pad - pillW / 2, 62, pillW, 86);
+            Ui.Place((RectTransform)levelLabel.transform, W / 2, 50, W - 2 * pillW - 2 * pad - 30, 70);
+            Ui.Place(hardTag, W / 2, 108, 230, 50);
+            Ui.Place((RectTransform)hint.transform, W / 2, 158, W - 2 * pad, 56);
 
             float barH = 130, footerH = 50;
             float barY = H - footerH - 20 - barH / 2;
@@ -273,26 +277,36 @@ namespace ArrowSort
         // ---------------- HUD ----------------
         private void RefreshHud()
         {
-            if (G == null) return;
-            undoBtn.Label.text = "Deshacer · " + G.UndosLeft;
-            undoBtn.Interactable = G.CanUndo;
-            slotBtn.Interactable = G.ExtraSlotsLeft > 0 && G.State != PlayState.Won;
-            string hearts = cfg.hearts > 0 ? "  " + new string('♥', Mathf.Max(0, G.HeartsLeft)) : "";
-            levelLabel.text = $"Nivel {level.Number} · {level.Picture.Name}{hearts}";
+            if (G == null || prog == null) return;
+            livesPill.Label.text = prog.InfiniteLives ? $"Infinitas · {Progress.Clock(prog.InfiniteLeft)}"
+                : prog.lives >= Progress.MaxLives ? $"Vidas {prog.lives}" : $"Vidas {prog.lives} · {Progress.Clock(prog.TimeToNextLife)}";
+            coinsPill.Label.text = $"{prog.coins} monedas  +";
+            levelLabel.text = cfg.hearts > 0 ? $"Nivel {level.Number} · ♥{Mathf.Max(0, G.HeartsLeft)}" : $"Nivel {level.Number}";
+
+            bool undoOpen = level.Number >= UndoUnlockLevel, slotOpen = level.Number >= SlotUnlockLevel;
+            undoBtn.Label.text = !undoOpen ? $"Deshacer\nnivel {UndoUnlockLevel}"
+                : prog.undoBoosters > 0 ? $"Deshacer · {prog.undoBoosters}" : $"Deshacer\n{Progress.BoosterPrice}";
+            slotBtn.Label.text = !slotOpen ? $"+1 reserva\nnivel {SlotUnlockLevel}"
+                : prog.slotBoosters > 0 ? $"+1 reserva · {prog.slotBoosters}" : $"+1 reserva\n{Progress.BoosterPrice}";
+            undoBtn.Interactable = undoOpen && G.CanUndo && G.State != PlayState.Won;
+            slotBtn.Interactable = slotOpen && G.State == PlayState.Playing;
+            restartBtn.Interactable = G.State == PlayState.Playing && G.Moves > 0;
         }
 
         // ---------------- Superposición ----------------
         private readonly List<GameObject> overlayItems = new List<GameObject>();
         private (string text, Action action, bool primary)[] overlayButtons;
-        private string overlayTitle, overlayText;
+        private Func<string> overlayBody;
+        private Text overlayBodyText;
 
-        private void ShowOverlay(string titleText, string body, params (string, Action, bool)[] buttons)
+        private void ShowOverlay(string titleText, Func<string> body, params (string, Action, bool)[] buttons)
         {
-            overlayTitle = titleText; overlayText = body; overlayButtons = buttons;
+            overlayBody = body; overlayButtons = buttons;
             foreach (var go in overlayItems) Destroy(go);
             overlayItems.Clear();
             var t = Ui.Text("Title", overlayCard.transform, titleText, 76, Look.Ink, black: true);
-            var b = Ui.Text("Body", overlayCard.transform, body, 42, new Color(Look.Ink.r, Look.Ink.g, Look.Ink.b, 0.85f));
+            var b = Ui.Text("Body", overlayCard.transform, body?.Invoke() ?? "", 42, new Color(Look.Ink.r, Look.Ink.g, Look.Ink.b, 0.85f));
+            overlayBodyText = b;
             overlayItems.Add(t.gameObject); overlayItems.Add(b.gameObject);
             foreach (var (text, action, primary) in buttons)
             {
@@ -314,6 +328,12 @@ namespace ArrowSort
         {
             overlay.gameObject.SetActive(false);
             overlayOpen = false;
+            overlayBody = null;
+        }
+
+        private void RefreshOverlayBody()
+        {
+            if (overlayOpen && overlayBody != null && overlayBodyText != null) overlayBodyText.text = overlayBody();
         }
 
         private void LayoutOverlay()
@@ -322,8 +342,10 @@ namespace ArrowSort
             float W = column.rect.width, H = column.rect.height;
             float cw = Mathf.Min(890, W * 0.88f);
             int nb = overlayButtons.Length;
-            float bh = 120, gap = 26;
-            float ch = 60 + 110 + 20 + 100 + 30 + nb * (bh + gap) + 40;
+            float gap = 22;
+            // Los botones se encogen si no caben (la tienda tiene muchos)
+            float bh = Mathf.Clamp((H * 0.92f - 330 - nb * gap) / Mathf.Max(1, nb), 84, 130);
+            float ch = 60 + 130 + 130 + nb * (bh + gap) + 40;
             Ui.Place((RectTransform)overlayCard.transform, W / 2, H / 2, cw, ch);
             float y = 60;
             Ui.Place((RectTransform)overlayItems[0].transform, cw / 2, y + 55, cw - 80, 110); y += 130;

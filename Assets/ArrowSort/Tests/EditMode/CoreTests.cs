@@ -141,5 +141,24 @@ namespace ArrowSort.Core.Tests
             g.Tap(5); g.Tap(4); g.Tap(3);                    // rojo, azul, verde: la reserva se vacía en cascada
             Assert.AreEqual(TapResult.Won, g.Tap(2));
         }
+
+        [Test]
+        public void Mechanics_AppearOnSchedule_AndKeepSolution([Values(12, 18, 32, 40, 50, 75, 100)] int level)
+        {
+            var l = LevelGenerator.Generate(level);
+            var p = LevelGenerator.ParamsFor(level);
+            Assert.AreEqual(p.MysteryCount > 0, l.Arrows.Any(a => a.Mystery), "«?»");
+            if (p.IceCount > 0) Assert.IsTrue(l.Arrows.Any(a => a.Ice > 0), "hielo");
+            var g = new GameState(l);
+            // Antes de que salga nada, toda flecha con hielo está congelada
+            int frozen = Enumerable.Range(0, l.Arrows.Count).FirstOrDefault(i => l.Arrows[i].Ice > 0);
+            if (l.Arrows[frozen].Ice > 0) Assert.AreEqual(TapResult.Frozen, g.Tap(frozen));
+            for (int i = l.Arrows.Count - 1; i >= 0; i--)
+            {
+                Assert.IsTrue(g.CanExit(i), $"Nivel {level}: la flecha {i} (hielo {l.Arrows[i].Ice}, candado {l.Arrows[i].Lock}) debería poder salir");
+                Assert.AreNotEqual(TapResult.Lost, g.Tap(i));
+            }
+            Assert.AreEqual(PlayState.Won, g.State);
+        }
     }
 }

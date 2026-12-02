@@ -4,16 +4,20 @@ using ArrowSort.Core;
 using KovusPride.Publishing;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.UI;
 
 namespace ArrowSort
 {
-    // Arrow Sort: el juego entero se monta por código al arrancar (la escena solo tiene la cámara), igual que el
-    // prototipo HTML: cuadro arriba, tablero de flechas de arena, reserva y botones abajo.
-    // La lógica vive en ArrowSort.Core (GameState); aquí solo hay presentación, animación, sonido y plataforma.
+    // Arrow Sort: el juego entero se monta por código al arrancar (la escena solo tiene la cámara).
+    // Flujo y economía con el modelo de Sand Loop (GDD y proyectos/arrow-sort.md):
+    //   · 5 vidas; se pierde una al rendirse o reiniciar; una vida cada 30 min; sin vidas no se juega
+    //   · 50 monedas por nivel (100 difícil, 150 muy difícil), ×3 con anuncio bonificado
+    //   · Potenciadores a 900 monedas: Deshacer (desde el nivel 4) y +1 reserva (desde el 8), con regalo al desbloquear
+    //   · Al fallar: seguir con +1 reserva (potenciador, 900 monedas o anuncio) o rendirse
+    //   · Intersticial tras ganar y tras rendirse, desde el nivel 5 y con el ritmo de StorePlatform; «Sin anuncios» los quita
+    // La lógica del puzle vive en ArrowSort.Core (GameState); aquí hay presentación, flujo, economía y plataforma.
     public partial class ArrowSortGame : MonoBehaviour
     {
-        private const string SaveKey = "arrowsort.save.v1";
+        public const int UndoUnlockLevel = 4, SlotUnlockLevel = 8, FirstInterstitialLevel = 5;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -26,12 +30,14 @@ namespace ArrowSort
         private ArrowSortConfig cfg;
         private Sfx sfx;
         private Ads ads;
+        private Progress prog;
 
         private LevelData level;
         private GameState G;
         private float levelStart;
         private bool resultShown;
-        private int lastReported;   // evita contar dos veces el final de un nivel
+        private int lastReported;       // 1 = ganado, 2 = fallado (evita contar dos veces)
+        private bool freeContinueUsed;  // el «seguir gratis con anuncio» es una vez por nivel
 
         private void Awake()
         {
@@ -44,36 +50,52 @@ namespace ArrowSort
             BuildView();
 
             StorePlatform.Init();
-            StorePlatform.PauseRequested += paused => { if (paused) StorePlatform.GameplayStop(); else if (G != null && G.State == PlayState.Playing) StorePlatform.GameplayStart(); };
+            StorePlatform.PauseRequested += paused => { if (paused) StorePlatform.GameplayStop(); else if (G != null && G.State == PlayState.Playing && !overlayOpen) StorePlatform.GameplayStart(); };
             StorePlatform.MuteRequested += muted => Sfx.Muted = muted;
-            StorePlatform.InterstitialMinSeconds = 180f;
+            StorePlatform.InterstitialMinSeconds = 60f;
+            StorePlatform.FirstInterstitialSeconds = 60f;
 
-            int saved = 1;
-            int.TryParse(StorePlatform.LoadString(SaveKey, "1"), out saved);
-            StartLevel(Mathf.Max(1, saved));
+            prog = Progress.Load();
+            LoadLevel(Mathf.Max(1, prog.level));
+            if (!prog.HasLife) ShowNoLives();
             StorePlatform.GameReady();
         }
 
         // ---------------- Flujo de niveles ----------------
-        private void StartLevel(int number)
+        // Intenta empezar un nivel: sin vidas, muestra la ventana de vidas
+        private void TryStartLevel(int number)
+        {
+            prog.Tick();
+            if (!prog.HasLife) { ShowNoLives(); return; }
+            LoadLevel(number);
+        }
+
+        private void LoadLevel(int number)
         {
             ReportQuitIfPlaying();
             level = LevelGenerator.Generate(number) ?? LevelGenerator.Generate(1);
             level.Number = number;
-            G = new GameState(level, new Rules { Hearts = cfg.hearts, Undos = cfg.undosPerLevel, ExtraSlots = cfg.extraSlotsPerLevel });
+            G = new GameState(level, new Rules { Hearts = cfg.hearts, Undos = 9999, ExtraSlots = 9999 });
             levelStart = Time.time;
             resultShown = false;
             lastReported = 0;
-            StorePlatform.SaveString(SaveKey, number.ToString());
+            freeContinueUsed = false;
+            noLivesOpen = shopOpen = false;
+            prog.level = number;
+            GiftUnlockedBoosters();
+            prog.Save();
 
             ResetFx();
             BuildBoard();
             HideOverlay();
-            levelLabel.text = $"Nivel {number} · {level.Picture.Name}";
             hardTag.gameObject.SetActive(level.Hard);
+            hardTagText.text = level.SuperHard ? "Muy difícil" : "Difícil";
             hint.text = number == 1 ? "Toca una flecha con el camino libre: su arena pinta el cuadro."
                       : number == 2 ? "La arena cae de abajo arriba: solo entra donde su color tiene apoyo."
-                      : number == 3 ? "Si no cabe, va a la reserva. ¡Que no se llene!" : "";
+                      : number == 3 ? "Si no cabe, va a la reserva. ¡Que no se llene!"
+                      : number == 12 ? "Las flechas «?» muestran su color cuando tienen el camino libre."
+                      : number == 18 ? "El hielo se rompe cuando salen tantas flechas como marca."
+                      : number == 32 ? "El candado se abre cuando salen tantas flechas de su color como marca." : "";
             dirtyLayout = true;
             RefreshHud();
 
@@ -81,9 +103,16 @@ namespace ArrowSort
             foreach (int c in level.Picture.Colors) if (c >= 0) colors.Add(c);
             Analytics.Log("game_start", ("mode", "level"), ("level_id", number.ToString()));
             Analytics.Log("level_start", ("level", number), ("picture_id", level.Picture.Name), ("board", level.BoardSize),
-                          ("colors", colors.Count), ("is_hard", level.Hard));
+                          ("colors", colors.Count), ("is_hard", level.Hard), ("lives", prog.lives), ("coins", prog.coins));
             if (number <= 3) Analytics.Log("tutorial_step", ("step", number.ToString()), ("seconds", Mathf.RoundToInt(Time.realtimeSinceStartup)));
             StorePlatform.GameplayStart();
+        }
+
+        // Al desbloquear un potenciador se regalan 2 (como los potenciadores gratis de los primeros niveles)
+        private void GiftUnlockedBoosters()
+        {
+            if (!prog.undoGifted && prog.level >= UndoUnlockLevel) { prog.undoGifted = true; prog.undoBoosters += 2; }
+            if (!prog.slotGifted && prog.level >= SlotUnlockLevel) { prog.slotGifted = true; prog.slotBoosters += 2; }
         }
 
         private int Seconds => Mathf.RoundToInt(Time.time - levelStart);
@@ -95,6 +124,8 @@ namespace ArrowSort
                 if (level.Picture.Colors[i] >= 0) { total++; if (G.Picture.Filled[i]) done++; }
             return total == 0 ? 0 : Mathf.Round(100f * done / total);
         }
+
+        private int Reward => level.SuperHard ? 150 : level.Hard ? 100 : 50;
 
         private void ReportQuitIfPlaying()
         {
@@ -120,7 +151,9 @@ namespace ArrowSort
             Analytics.Log("game_end", ("mode", "level"), ("level_id", level.Number.ToString()), ("duration_sec", Seconds), ("result", "lose"));
         }
 
-        // ---------------- Acciones del jugador ----------------
+        // ---------------- Toques en el tablero ----------------
+        private float lastFailAt = -1, winAt = -1;
+
         private void OnBoardTap(Vector2 local)
         {
             if (G == null || G.State != PlayState.Playing || overlayOpen || StorePlatform.AdShowing) return;
@@ -129,16 +162,23 @@ namespace ArrowSort
             if (id < 0) return;
 
             var a = level.Arrows[id];
-            int path = G.PathLength(id, out int blocker);
+            int path = G.PathLength(id, out _);
             var view = arrowViews[id];
             var result = G.Tap(id);
 
+            if (result == TapResult.Frozen)
+            {
+                view.Animate(AnimKind.Shake, 0.35f, 0.08f);
+                sfx.Play(220, 0.08f, Sfx.Wave.Square, 0.6f);
+                Haptics.Pulse(20);
+                return;
+            }
             if (result == TapResult.Blocked || (result == TapResult.Lost && G.LostByHearts))
             {
                 view.Animate(AnimKind.Bump, 0.3f, path + 0.3f);
                 sfx.Play(140, 0.15f, Sfx.Wave.Square);
                 Haptics.Pulse(40);
-                if (result == TapResult.Lost) { lastFailAt = Time.time + 0.6f; }
+                if (result == TapResult.Lost) lastFailAt = Time.time + 0.6f;
                 RefreshHud();
                 return;
             }
@@ -160,48 +200,41 @@ namespace ArrowSort
             RefreshHud();
         }
 
-        private float lastFailAt = -1, winAt = -1;
-
-        private void DoUndo()
+        // ---------------- Potenciadores ----------------
+        private void UseUndo()
         {
-            if (G == null || !G.Undo()) return;
+            if (G == null || level.Number < UndoUnlockLevel || !G.CanUndo || StorePlatform.AdShowing) return;
+            if (prog.undoBoosters > 0) prog.undoBoosters--;
+            else if (!prog.Spend(Progress.BoosterPrice)) { ShowShop(); return; }
+            G.Undo();
+            prog.Save();
+            Analytics.Log("booster_use", ("level", level.Number), ("booster", "undo"));
+            AfterRescue();
+        }
+
+        private void UseSlot()
+        {
+            if (G == null || level.Number < SlotUnlockLevel || G.State == PlayState.Won || StorePlatform.AdShowing) return;
+            if (prog.slotBoosters > 0) prog.slotBoosters--;
+            else if (!prog.Spend(Progress.BoosterPrice)) { ShowShop(); return; }
+            G.AddReserveSlot();
+            prog.Save();
+            Analytics.Log("booster_use", ("level", level.Number), ("booster", "extra_slot"));
+            AfterRescue();
+        }
+
+        private void AfterRescue()
+        {
             lastFailAt = winAt = -1;
+            lastReported = 0;
             SyncAfterRestore();
             HideOverlay();
             StorePlatform.GameplayStart();
         }
 
-        private void DoExtraSlot()
-        {
-            if (G == null || G.ExtraSlotsLeft <= 0 || G.State == PlayState.Won || StorePlatform.AdShowing) return;
-            void Grant()
-            {
-                if (!G.AddReserveSlot()) return;
-                lastFailAt = -1;
-                SyncAfterRestore();
-                HideOverlay();
-                StorePlatform.GameplayStart();
-            }
-            // Anuncio bonificado si hay; si la plataforma no tiene anuncios, se da gratis (no se bloquea al jugador)
-            if (ads != null && ads.IsReady) ads.ShowRewarded("extra_slot", ok => { if (ok) Grant(); });
-            else Grant();
-        }
-
-        private void Restart()
-        {
-            if (G == null) return;
-            StartLevel(level.Number);
-        }
-
-        private void NextLevel()
-        {
-            int next = level.Number + 1;
-            // Intersticial solo entre niveles, desde el 11 y con el ritmo de StorePlatform (nunca en partida)
-            if (level.Number >= 10) StorePlatform.ShowInterstitial("level_complete", () => StartLevel(next));
-            else StartLevel(next);
-        }
-
         // ---------------- Bucle ----------------
+        private float nextSecond;
+
         private void Update()
         {
             CheckLayout();
@@ -209,7 +242,14 @@ namespace ArrowSort
             if (G != null && !resultShown)
             {
                 if (G.State == PlayState.Won && winAt > 0 && now >= winAt) { resultShown = true; ShowWin(); }
-                else if (G.State == PlayState.Lost && lastFailAt > 0 && now >= lastFailAt) { resultShown = true; ShowLose(); }
+                else if (G.State == PlayState.Lost && lastFailAt > 0 && now >= lastFailAt) { resultShown = true; ShowFail(); }
+            }
+            if (Time.unscaledTime >= nextSecond)
+            {
+                nextSecond = Time.unscaledTime + 0.5f;
+                prog?.Tick();
+                RefreshHud();
+                RefreshOverlayBody();
             }
             Keys();
             TickFx(now);
@@ -218,43 +258,19 @@ namespace ArrowSort
         private void Keys()
         {
             var kb = UnityEngine.InputSystem.Keyboard.current;
-            if (kb == null) return;
-            if (kb.zKey.wasPressedThisFrame || kb.backspaceKey.wasPressedThisFrame) DoUndo();
-            if (kb.rKey.wasPressedThisFrame) Restart();
-            if ((kb.enterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame) && G != null && G.State == PlayState.Won && resultShown) NextLevel();
+            if (kb == null || overlayOpen) return;
+            if (kb.zKey.wasPressedThisFrame || kb.backspaceKey.wasPressedThisFrame) UseUndo();
+            if (kb.rKey.wasPressedThisFrame) AskRestart();
 #if UNITY_EDITOR
-            if (kb.nKey.wasPressedThisFrame) StartLevel(level.Number + 1);   // trampa del Editor: saltar nivel
+            if (kb.nKey.wasPressedThisFrame) LoadLevel(level.Number + 1);   // trampas del Editor: saltar nivel,
+            if (kb.cKey.wasPressedThisFrame) { prog.coins += 1000; prog.Save(); }   // +1.000 monedas,
+            if (kb.lKey.wasPressedThisFrame) { prog.lives = 0; prog.nextLifeAtTicks = 0; prog.Tick(); prog.Save(); }   // quitar vidas
 #endif
-        }
-
-        private void ShowWin()
-        {
-            ReportWin();
-            StorePlatform.GameplayStop();
-            StorePlatform.Happytime();
-            sfx.Play(880, 0.3f, Sfx.Wave.Triangle);
-            Haptics.Pulse(60);
-            ShowOverlay($"¡{level.Picture.Name} terminado!",
-                $"Nivel {level.Number} · {Seconds} s · {G.Moves} toques · {G.Collisions} choques",
-                ("Siguiente cuadro", (Action)NextLevel, true));
-        }
-
-        private void ShowLose()
-        {
-            ReportFail();
-            StorePlatform.GameplayStop();
-            var buttons = new List<(string, Action, bool)>();
-            if (G.ExtraSlotsLeft > 0) buttons.Add((G.LostByHearts ? "+1 corazón y seguir (anuncio)" : "+1 reserva y seguir (anuncio)", (Action)DoExtraSlot, true));
-            if (G.CanUndo) buttons.Add(("Deshacer último movimiento", (Action)DoUndo, false));
-            buttons.Add(("Reintentar", (Action)Restart, false));
-            ShowOverlay(G.LostByHearts ? "¡Sin corazones!" : "¡Reserva llena!",
-                G.LostByHearts ? "Demasiados choques: mira el camino antes de tocar." : "Esa arena no tenía dónde caer.",
-                buttons.ToArray());
         }
 
         private void OnApplicationPause(bool paused)
         {
-            if (paused && G != null) StorePlatform.SaveString(SaveKey, level.Number.ToString());
+            if (paused) prog?.Save();
         }
     }
 

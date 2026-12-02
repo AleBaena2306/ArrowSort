@@ -18,7 +18,11 @@ namespace ArrowSort.Core
         {
             public PictureDef Picture;
             public bool Hard;
+            public bool SuperHard;
             public double AverageLoad;
+            public int MysteryCount;   // flechas «?»
+            public int IceCount;       // flechas con hielo
+            public int LockCount;      // flechas con candado
             public int MaxArrowLength;
             public int ReserveSlots;
         }
@@ -27,14 +31,20 @@ namespace ArrowSort.Core
         public static LevelParams ParamsFor(int level, IReadOnlyList<PictureDef> pictures = null)
         {
             pictures = pictures ?? TestPictures.All;
-            bool hard = level >= 5 && level % 5 == 0;
+            bool superHard = level >= 25 && level % 25 == 0;
+            bool hard = superHard || (level >= 5 && level % 5 == 0);
             return new LevelParams
             {
                 Picture = pictures[(level - 1) % pictures.Count],
                 Hard = hard,
-                AverageLoad = Math.Max(2.6, 5.2 - (level - 1) * 0.18) - (hard ? 0.6 : 0),
+                SuperHard = superHard,
+                AverageLoad = Math.Max(2.6, 5.2 - (level - 1) * 0.18) - (superHard ? 1.0 : hard ? 0.6 : 0),
                 MaxArrowLength = level <= 2 ? 2 : 3,
-                ReserveSlots = hard ? 4 : 5,
+                ReserveSlots = superHard ? 3 : hard ? 4 : 5,
+                // Calendario de mecánicas (GDD, sección 4): «?» desde el 12, hielo desde el 18, candado desde el 32
+                MysteryCount = level < 12 ? 0 : level < 18 ? 2 : 3 + (hard ? 1 : 0),
+                IceCount = level < 18 ? 0 : level < 32 ? 1 : 1 + (hard ? 1 : 0),
+                LockCount = level < 32 ? 0 : 1 + (superHard ? 1 : 0),
             };
         }
 
@@ -61,13 +71,62 @@ namespace ArrowSort.Core
                     a.Color = loads[j].color;
                     a.Amount = loads[j].amount;
                 }
+                AddMechanics(arrows, p, new Rng(level * 3301 + 977));
                 return new LevelData
                 {
-                    Number = level, BoardSize = size, Hard = p.Hard, ReserveSlots = p.ReserveSlots,
+                    Number = level, BoardSize = size, Hard = p.Hard, SuperHard = p.SuperHard, ReserveSlots = p.ReserveSlots,
                     Picture = p.Picture, Arrows = arrows, Attempt = att,
                 };
             }
             return level != 1 ? Generate(1, ParamsFor(1)) : null;
+        }
+
+        // Hielo y candado se colocan sin romper la solución garantizada: en el orden de salida (inverso de colocación),
+        // una flecha con hielo N solo se elige si antes de ella salen al menos N flechas, y una con candado N si antes
+        // salen al menos N de su color. Las «?» no cambian la lógica, solo lo que se ve.
+        private static void AddMechanics(List<ArrowDef> arrows, LevelParams p, Rng rng)
+        {
+            int n = arrows.Count;
+            var exitOrder = new List<ArrowDef>();
+            for (int i = n - 1; i >= 0; i--) exitOrder.Add(arrows[i]);
+            var used = new HashSet<ArrowDef>();
+
+            for (int k = 0; k < p.IceCount; k++)
+            {
+                var candidates = new List<int>();
+                for (int j = 2; j < n; j++) if (!used.Contains(exitOrder[j])) candidates.Add(j);
+                if (candidates.Count == 0) break;
+                int pick = candidates[rng.Range(candidates.Count)];
+                var a = exitOrder[pick];
+                a.Ice = Math.Max(2, Math.Min(5, pick - rng.Range(2)));   // 2–5, nunca más que las que salen antes
+                if (a.Ice > pick) a.Ice = pick;
+                used.Add(a);
+            }
+
+            for (int k = 0; k < p.LockCount; k++)
+            {
+                var candidates = new List<(int index, int before)>();
+                for (int j = 1; j < n; j++)
+                {
+                    if (used.Contains(exitOrder[j])) continue;
+                    int sameBefore = 0;
+                    for (int q = 0; q < j; q++) if (exitOrder[q].Color == exitOrder[j].Color) sameBefore++;
+                    if (sameBefore >= 1) candidates.Add((j, sameBefore));
+                }
+                if (candidates.Count == 0) break;
+                var c = candidates[rng.Range(candidates.Count)];
+                var a = exitOrder[c.index];
+                a.Lock = Math.Min(3, c.before);
+                used.Add(a);
+            }
+
+            for (int k = 0; k < p.MysteryCount; k++)
+            {
+                var candidates = new List<ArrowDef>();
+                foreach (var a in arrows) if (!a.Mystery && a.Ice == 0 && a.Lock == 0) candidates.Add(a);
+                if (candidates.Count == 0) break;
+                candidates[rng.Range(candidates.Count)].Mystery = true;
+            }
         }
 
         private static List<(int color, int amount)> Loads(PictureDef def, double avg, Rng rng)

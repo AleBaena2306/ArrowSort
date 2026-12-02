@@ -24,6 +24,11 @@ namespace ArrowSort.Core
         public int Color;
         public int Amount;
 
+        // Mecánicas (como en Sand Loop: cubos «?», «Ice 5», «Lock 3»)
+        public bool Mystery;   // «?»: su color no se ve hasta que tiene el camino libre
+        public int Ice;        // hielo: no se mueve hasta que hayan salido Ice flechas (de cualquier color)
+        public int Lock;       // candado de su color: no se mueve hasta que hayan salido Lock flechas de su mismo color
+
         public ArrowDef(Cell[] cells, int dir) { Cells = cells; Dir = dir; }
 
         public Cell Head => Cells[Cells.Length - 1];
@@ -35,6 +40,7 @@ namespace ArrowSort.Core
         public int Number;
         public int BoardSize;
         public bool Hard;
+        public bool SuperHard;
         public int ReserveSlots;
         public PictureDef Picture;
         public List<ArrowDef> Arrows;   // en orden de colocación: la solución garantizada es sacarlas al revés

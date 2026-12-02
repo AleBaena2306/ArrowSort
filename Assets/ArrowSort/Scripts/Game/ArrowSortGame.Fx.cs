@@ -190,7 +190,11 @@ namespace ArrowSort
         private void TickFx(float now)
         {
             if (G == null) return;
-            for (int i = 0; i < arrowViews.Count; i++) arrowViews[i].Tick(now, G.Alive[i]);
+            for (int i = 0; i < arrowViews.Count; i++)
+            {
+                arrowViews[i].Tick(now, G.Alive[i]);
+                arrowViews[i].Refresh(G.Revealed[i], G.IceLeft(i), G.LockLeft(i));
+            }
             DrawPicture(now);
 
             float grainSize = Mathf.Max(8, L.px * 0.22f);
