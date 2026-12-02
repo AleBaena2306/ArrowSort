@@ -19,7 +19,7 @@ namespace ArrowSort
         private readonly Image ice, lockPlate, lockShackle;
         private readonly Text iceCount, lockCount;
         private static readonly Color MysteryColor = new Color32(0x8E, 0x86, 0x9C, 255);
-        private static readonly Color IceColor = new Color(0.72f, 0.9f, 1f, 0.62f);
+        private static readonly Color IceColor = new Color(0.66f, 0.86f, 1f, 0.92f);
         private bool shownRevealed = true;
         private float cell;
 
@@ -36,9 +36,9 @@ namespace ArrowSort
             shadow = Ui.Image("Shadow", Root, Look.Rounded, Look.Shadow);
             body = Ui.Image("Body", Root, Look.Rounded, col);
             shine = Ui.Image("Shine", Root, Look.Rounded, new Color(1, 1, 1, 0.45f));
-            head = Ui.Image("Head", Root, Look.Triangle, col);
             badge = Ui.Image("Badge", Root, Look.Circle, Color.white);
             count = Ui.Text("Count", badge.transform, def.Amount.ToString(), 60, Look.Shade(col, -0.35f), black: true);
+            head = Ui.Image("Head", Root, Look.Triangle, col);
             ice = Ui.Image("Ice", Root, Look.Rounded, IceColor);
             iceCount = Ui.Text("IceCount", ice.transform, "", 70, Color.white, black: true);
             lockShackle = Ui.Image("Shackle", Root, Look.Ring, Look.Ink);
@@ -116,7 +116,7 @@ namespace ArrowSort
             float iw = (maxC - minC + 1) * cell - cell * 0.1f, ih = (maxR - minR + 1) * cell - cell * 0.1f;
             Ui.Place((RectTransform)ice.transform, (minC + maxC + 1) * cell / 2, (minR + maxR + 1) * cell / 2, iw, ih);
             Ui.SetRadius(ice, cell * 0.22f);
-            Ui.Place((RectTransform)iceCount.transform, iw / 2, ih / 2, cell * 0.8f, cell * 0.6f);
+            Ui.Place((RectTransform)iceCount.transform, iw / 2, ih / 2, Mathf.Min(iw, cell * 0.9f), Mathf.Min(ih, cell * 0.7f));
             var mc = def.Cells[def.Cells.Length / 2];
             Vector2 lc = new Vector2((mc.C + 0.5f) * cell, (mc.R + 0.5f) * cell);
             float ls = cell * 0.46f;
@@ -125,8 +125,10 @@ namespace ArrowSort
             Ui.SetRadius(lockPlate, ls * 0.18f);
             Ui.Place((RectTransform)lockCount.transform, ls / 2, ls * 0.4f, ls, ls * 0.75f);
 
-            float rad = Mathf.Max(22, cell * 0.17f);
-            Ui.Place((RectTransform)badge.transform, tail.x, tail.y, rad * 2, rad * 2);
+            // Etiqueta con la carga en la cola; en las flechas de una casilla se retrasa para no tapar la punta
+            float rad = Mathf.Max(18, cell * 0.15f);
+            Vector2 badgeAt = def.Cells.Length == 1 ? tail - dirV * cell * 0.2f : tail;
+            Ui.Place((RectTransform)badge.transform, badgeAt.x, badgeAt.y, rad * 2, rad * 2);
             Ui.Place((RectTransform)count.transform, rad, rad, rad * 2.2f, rad * 1.9f);
         }
 
