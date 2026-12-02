@@ -77,7 +77,8 @@ namespace ArrowSort.Core.Tests
             Assert.AreEqual(4, pic.NextPixel(0));       // fila de abajo, columna central
             pic.Filled[4] = true;
             Assert.AreEqual(3, pic.NextPixel(0));       // empate: la de la izquierda
-            Assert.IsFalse(pic.IsFront(1));             // arriba sin apoyo
+            Assert.IsTrue(pic.IsFront(1));              // arriba del píxel pintado: ya tiene apoyo
+            Assert.IsFalse(pic.IsFront(0));             // arriba de uno vacío: sin apoyo
             Assert.AreEqual(-1, pic.NextPixel(1));      // color que no existe
         }
 
