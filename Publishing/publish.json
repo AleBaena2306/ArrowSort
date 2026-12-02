@@ -1,0 +1,14 @@
+{
+    "gameName": "ArrowSort",
+    "gameDistributionGameId": "",
+    "itchTarget": "alebaena/arrow-sort:html5",
+    "butlerPath": "",
+    "interstitialMinSeconds": 180.0,
+    "storageKeys": [
+        "arrowsort.save.v1"
+    ],
+    "playgamaApplicationId": "",
+    "playgamaPublicToken": "",
+    "playgamaLeaderboards": [],
+    "playgamaMultiplayer": false
+}
