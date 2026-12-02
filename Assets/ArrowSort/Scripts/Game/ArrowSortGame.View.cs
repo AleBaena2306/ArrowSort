@@ -1,0 +1,343 @@
+using System;
+using System.Collections.Generic;
+using ArrowSort.Core;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace ArrowSort
+{
+    public partial class ArrowSortGame
+    {
+        // Medidas calculadas en Layout() (página del «escenario», y hacia abajo, unidades del lienzo)
+        private struct Metrics
+        {
+            public float W, H;              // escenario
+            public float px, pw, ph, fx, fy; // cuadro: tamaño de píxel, ancho, alto, esquina
+            public float B, bx, by, cell;   // tablero
+            public float br, ry;            // reserva: radio de hueco y centro vertical
+        }
+
+        private Metrics L;
+        private Canvas canvas;
+        private CanvasScaler scaler;
+        private RectTransform root, column, stage, fxLayer;
+        private Text title, levelLabel, hint, footer;
+        private Image hardTagBg;
+        private RectTransform hardTag;
+        private Ui.ToyButton undoBtn, slotBtn, restartBtn;
+
+        private Image frameShadow, frame;
+        private RawImage pictureImage;
+        private Image boardShadow, boardPlate;
+        private RectTransform boardRect, arrowsLayer, dotsLayer;
+        private readonly List<ArrowView> arrowViews = new List<ArrowView>();
+        private readonly List<ReserveView> reserveViews = new List<ReserveView>();
+        private Text reserveLabel;
+
+        private RectTransform overlay;
+        private Image overlayCard;
+        private bool overlayOpen;
+
+        private bool dirtyLayout = true;
+        private Vector2 lastScreen;
+        private Rect lastSafe;
+
+        private void BuildView()
+        {
+            if (FindAnyObjectByType<EventSystem>() == null)
+            {
+                var es = new GameObject("EventSystem", typeof(EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
+                es.transform.SetParent(transform, false);
+            }
+
+            var cgo = new GameObject("Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            cgo.transform.SetParent(transform, false);
+            canvas = cgo.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            scaler = cgo.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1080, 1920);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+
+            var bg = Ui.Image("Background", cgo.transform, Look.White, Look.Background);
+            Ui.Stretch((RectTransform)bg.transform);
+            root = Ui.Node("Root", cgo.transform);
+            Ui.Stretch(root);
+            column = Ui.Node("Column", root);
+
+            title = Ui.Text("Title", column, "Arrow Sort", 62, Look.Ink, black: true, align: TextAnchor.MiddleLeft);
+            hardTag = Ui.Node("HardTag", column);
+            hardTagBg = Ui.Rounded("Bg", hardTag, Look.Danger, 30);
+            Ui.Stretch((RectTransform)hardTagBg.transform);
+            var tagText = Ui.Text("Text", hardTag, "Difícil", 36, Color.white, black: true);
+            Ui.Stretch((RectTransform)tagText.transform);
+            levelLabel = Ui.Text("Level", column, "Nivel 1", 46, Look.Ink, align: TextAnchor.MiddleRight);
+            hint = Ui.Text("Hint", column, "", 40, new Color(Look.Ink.r, Look.Ink.g, Look.Ink.b, 0.85f));
+
+            stage = Ui.Node("Stage", column);
+
+            // Cuadro
+            frameShadow = Ui.Rounded("FrameShadow", stage, new Color(0, 0, 0, 0.2f), 32);
+            frame = Ui.Rounded("Frame", stage, Look.Ink, 32);
+            var picGo = Ui.Node("Picture", stage);
+            pictureImage = picGo.gameObject.AddComponent<RawImage>();
+            pictureImage.raycastTarget = false;
+
+            // Tablero
+            boardShadow = Ui.Rounded("BoardShadow", stage, new Color(0, 0, 0, 0.16f), 60);
+            boardPlate = Ui.Rounded("Board", stage, Look.Plate, 60, raycast: true);
+            boardRect = (RectTransform)boardPlate.transform;
+            boardRect.gameObject.AddComponent<BoardInput>().OnTap = OnBoardTap;
+            dotsLayer = Ui.Node("Dots", boardRect);
+            arrowsLayer = Ui.Node("Arrows", boardRect);
+            arrowsLayer.gameObject.AddComponent<RectMask2D>();
+
+            reserveLabel = Ui.Text("ReserveLabel", stage, "", 32, Look.Ink);
+
+            fxLayer = Ui.Node("Fx", stage);
+
+            undoBtn = Ui.Button("Undo", column, "Deshacer · 3", Look.Ink, Look.Cream, 42, DoUndo);
+            slotBtn = Ui.Button("Slot", column, "+1 reserva", Look.Ink, Look.Cream, 42, DoExtraSlot);
+            restartBtn = Ui.Button("Restart", column, "Reiniciar", Look.Ink, Look.Cream, 42, Restart);
+            footer = Ui.Text("Footer", column, "Kovu's Pride · prototipo", 30, new Color(Look.Ink.r, Look.Ink.g, Look.Ink.b, 0.6f));
+
+            // Superposición de victoria / derrota
+            overlay = Ui.Node("Overlay", column);
+            var dim = Ui.Image("Dim", overlay, Look.White, new Color(20 / 255f, 12 / 255f, 32 / 255f, 0.55f), raycast: true);
+            Ui.Stretch((RectTransform)dim.transform);
+            overlayCard = Ui.Rounded("Card", overlay, Look.Plate, 64);
+            overlay.gameObject.SetActive(false);
+        }
+
+        // ---------------- Disposición (como layout() del prototipo, en unidades del lienzo) ----------------
+        private void CheckLayout()
+        {
+            var size = new Vector2(Screen.width, Screen.height);
+            if (size != lastScreen || Screen.safeArea != lastSafe) { lastScreen = size; lastSafe = Screen.safeArea; dirtyLayout = true; }
+            if (!dirtyLayout || G == null) return;
+            dirtyLayout = false;
+            scaler.matchWidthOrHeight = size.x / Mathf.Max(1, size.y) < 1080f / 1920f ? 0f : 1f;
+            Canvas.ForceUpdateCanvases();
+            Layout();
+        }
+
+        private void Layout()
+        {
+            var full = root.rect.size;
+            float scale = canvas.scaleFactor > 0 ? canvas.scaleFactor : 1;
+            var safe = Screen.safeArea;
+            float top = (Screen.height - safe.yMax) / scale, bottom = safe.yMin / scale;
+            float H = full.y - top - bottom;
+            float W = Mathf.Min(full.x, H * 0.62f);   // en pantallas anchas, una columna vertical centrada
+            Ui.Place(column, full.x / 2, top + H / 2, W, H);
+
+            float pad = 36;
+            Ui.Place((RectTransform)title.transform, pad + 220, 70, 440, 100);
+            Ui.Place(hardTag, pad + 500, 70, 160, 64);
+            Ui.Place((RectTransform)levelLabel.transform, W - pad - 260, 70, 520, 90);
+            Ui.Place((RectTransform)hint.transform, W / 2, 150, W - 2 * pad, 64);
+
+            float barH = 130, footerH = 50;
+            float barY = H - footerH - 20 - barH / 2;
+            float bw = (W - 2 * pad - 2 * 28) / 3f;
+            Ui.PlaceButton(undoBtn, pad + bw / 2, barY, bw, barH);
+            Ui.PlaceButton(slotBtn, pad + bw * 1.5f + 28, barY, bw, barH);
+            Ui.PlaceButton(restartBtn, pad + bw * 2.5f + 56, barY, bw, barH);
+            Ui.Place((RectTransform)footer.transform, W / 2, H - footerH / 2 - 6, W - 2 * pad, footerH);
+
+            float stageTop = 190, stageBottom = barY - barH / 2 - 24;
+            float SW = W - 2 * pad, SH = Mathf.Max(400, stageBottom - stageTop);
+            Ui.Place(stage, W / 2, stageTop + SH / 2, SW, SH);
+            Ui.Place(overlay, W / 2, H / 2, W, H);
+
+            var P = level.Picture;
+            L.W = SW; L.H = SH;
+            L.br = Mathf.Min(46, (SW - 108) / (G.ReserveCapacity * 2.6f));
+            float resH = L.br * 2 + 70;
+            float avail = SH - resH - 65;
+            float picH = Mathf.Min(avail * 0.40f, SW * 0.62f);
+            L.px = Mathf.Floor(Mathf.Min(picH / P.Height, SW * 0.8f / P.Width));
+            L.pw = L.px * P.Width; L.ph = L.px * P.Height;
+            L.fx = (SW - L.pw) / 2; L.fy = 27;
+            L.B = Mathf.Max(300, Mathf.Min(SW - 22, avail - L.ph - 70));
+            L.bx = (SW - L.B) / 2; L.by = L.fy + L.ph + 60; L.cell = L.B / G.Size;
+            L.ry = L.by + L.B + 38 + L.br;
+
+            Ui.Place((RectTransform)frameShadow.transform, L.fx + L.pw / 2, L.fy + L.ph / 2 + 16, L.pw + 54, L.ph + 54);
+            Ui.Place((RectTransform)frame.transform, L.fx + L.pw / 2, L.fy + L.ph / 2, L.pw + 54, L.ph + 54);
+            Ui.Place((RectTransform)pictureImage.transform, L.fx + L.pw / 2, L.fy + L.ph / 2, L.pw, L.ph);
+
+            Ui.Place((RectTransform)boardShadow.transform, L.bx + L.B / 2, L.by + L.B / 2 + 16, L.B, L.B);
+            Ui.Place(boardRect, L.bx + L.B / 2, L.by + L.B / 2, L.B, L.B);
+            Ui.Place(dotsLayer, L.B / 2, L.B / 2, L.B, L.B);
+            Ui.Place(arrowsLayer, L.B / 2, L.B / 2, L.B, L.B);
+            Ui.Place(fxLayer, SW / 2, SH / 2, SW, SH);
+
+            LayoutDots();
+            foreach (var v in arrowViews) v.Layout(L.cell);
+            LayoutReserve();
+            LayoutOverlay();
+        }
+
+        private Vector2 CellCenter(int r, int c) => new Vector2(L.bx + (c + 0.5f) * L.cell, L.by + (r + 0.5f) * L.cell);
+        private Vector2 PixelCenter(int i) => new Vector2(L.fx + (i % level.Picture.Width + 0.5f) * L.px, L.fy + (i / level.Picture.Width + 0.5f) * L.px);
+        private Vector2 SlotCenter(int i) => new Vector2(L.W / 2 + (i - (G.ReserveCapacity - 1) / 2f) * L.br * 2.5f, L.ry);
+
+        // ---------------- Tablero ----------------
+        private readonly List<Image> dots = new List<Image>();
+
+        private void BuildBoard()
+        {
+            foreach (var v in arrowViews) Destroy(v.Root.gameObject);
+            arrowViews.Clear();
+            for (int i = 0; i < level.Arrows.Count; i++) arrowViews.Add(new ArrowView(this, level.Arrows[i], i, arrowsLayer));
+            foreach (var d in dots) Destroy(d.gameObject);
+            dots.Clear();
+            for (int i = 0; i < G.Size * G.Size; i++) dots.Add(Ui.Image("Dot", dotsLayer, Look.Circle, Look.Dot));
+            BuildPicture();
+            RebuildReserve();
+        }
+
+        private void LayoutDots()
+        {
+            float d = Mathf.Max(10, L.cell * 0.12f);
+            for (int i = 0; i < dots.Count; i++)
+            {
+                int r = i / G.Size, c = i % G.Size;
+                Ui.Place((RectTransform)dots[i].transform, (c + 0.5f) * L.cell, (r + 0.5f) * L.cell, d, d);
+            }
+        }
+
+        // ---------------- Reserva ----------------
+        private sealed class ReserveView
+        {
+            public Image Ring, Slot, Fill;
+            public Text Count;
+        }
+
+        private void RebuildReserve()
+        {
+            foreach (var v in reserveViews) { Destroy(v.Ring.gameObject); Destroy(v.Slot.gameObject); }
+            reserveViews.Clear();
+            for (int i = 0; i < G.ReserveCapacity; i++)
+            {
+                var v = new ReserveView();
+                v.Ring = Ui.Image("Danger", stage, Look.Ring, Look.Danger);
+                v.Slot = Ui.Image("Slot", stage, Look.Circle, Look.Ink);
+                v.Fill = Ui.Image("Fill", v.Slot.transform, Look.Circle, Color.white);
+                v.Count = Ui.Text("Count", v.Slot.transform, "", 40, Color.white, black: true);
+                reserveViews.Add(v);
+            }
+            reserveLabel.transform.SetAsLastSibling();
+            fxLayer.SetAsLastSibling();
+            dirtyLayout = true;
+        }
+
+        private void LayoutReserve()
+        {
+            for (int i = 0; i < reserveViews.Count; i++)
+            {
+                var c = SlotCenter(i);
+                Ui.Place((RectTransform)reserveViews[i].Ring.transform, c.x, c.y, L.br * 2 + 14, L.br * 2 + 14);
+                Ui.Place((RectTransform)reserveViews[i].Slot.transform, c.x, c.y, L.br * 2, L.br * 2);
+                Ui.Place((RectTransform)reserveViews[i].Count.transform, L.br, L.br, L.br * 2, L.br * 2);
+            }
+            Ui.Place((RectTransform)reserveLabel.transform, L.W / 2, L.ry + L.br + 30, 500, 44);
+        }
+
+        private void DrawReserve(float now)
+        {
+            if (reserveViews.Count != G.ReserveCapacity) RebuildReserve();
+            bool danger = G.Reserve.Count >= G.ReserveCapacity - 1 && G.State != PlayState.Won;
+            for (int i = 0; i < reserveViews.Count; i++)
+            {
+                var v = reserveViews[i];
+                v.Ring.enabled = danger;
+                if (danger) v.Ring.color = new Color(Look.Danger.r, Look.Danger.g, Look.Danger.b, 0.55f + 0.45f * Mathf.Sin(now / 0.12f));
+                var slot = i < G.Reserve.Count ? G.Reserve[i] : null;
+                float vis = slot != null && reserveVis.TryGetValue(slot.Color, out var f) ? f : 0;
+                bool show = slot != null && vis > 0.05f;
+                v.Fill.enabled = show;
+                v.Count.text = show ? Mathf.RoundToInt(vis).ToString() : "";
+                if (show)
+                {
+                    v.Fill.color = Look.Sand[slot.Color];
+                    float d = L.br * 2 * 0.86f * Mathf.Min(1, 0.5f + vis / 8f);
+                    Ui.Place((RectTransform)v.Fill.transform, L.br, L.br, d, d);
+                }
+            }
+            reserveLabel.text = $"Reserva {G.Reserve.Count}/{G.ReserveCapacity}";
+        }
+
+        // ---------------- HUD ----------------
+        private void RefreshHud()
+        {
+            if (G == null) return;
+            undoBtn.Label.text = "Deshacer · " + G.UndosLeft;
+            undoBtn.Interactable = G.CanUndo;
+            slotBtn.Interactable = G.ExtraSlotsLeft > 0 && G.State != PlayState.Won;
+            string hearts = cfg.hearts > 0 ? "  " + new string('♥', Mathf.Max(0, G.HeartsLeft)) : "";
+            levelLabel.text = $"Nivel {level.Number} · {level.Picture.Name}{hearts}";
+        }
+
+        // ---------------- Superposición ----------------
+        private readonly List<GameObject> overlayItems = new List<GameObject>();
+        private (string text, Action action, bool primary)[] overlayButtons;
+        private string overlayTitle, overlayText;
+
+        private void ShowOverlay(string titleText, string body, params (string, Action, bool)[] buttons)
+        {
+            overlayTitle = titleText; overlayText = body; overlayButtons = buttons;
+            foreach (var go in overlayItems) Destroy(go);
+            overlayItems.Clear();
+            var t = Ui.Text("Title", overlayCard.transform, titleText, 76, Look.Ink, black: true);
+            var b = Ui.Text("Body", overlayCard.transform, body, 42, new Color(Look.Ink.r, Look.Ink.g, Look.Ink.b, 0.85f));
+            overlayItems.Add(t.gameObject); overlayItems.Add(b.gameObject);
+            foreach (var (text, action, primary) in buttons)
+            {
+                var btn = Ui.Button("Button", overlayCard.transform, text, primary ? Look.Ink : Look.Dot, primary ? Look.Cream : Look.Ink, 40, () =>
+                {
+                    if (KovusPride.Publishing.StorePlatform.AdShowing) return;
+                    action?.Invoke();
+                });
+                overlayItems.Add(btn.Root.gameObject);
+            }
+            overlay.gameObject.SetActive(true);
+            overlay.SetAsLastSibling();
+            overlayOpen = true;
+            LayoutOverlay();
+            RefreshHud();
+        }
+
+        private void HideOverlay()
+        {
+            overlay.gameObject.SetActive(false);
+            overlayOpen = false;
+        }
+
+        private void LayoutOverlay()
+        {
+            if (!overlayOpen || overlayItems.Count == 0) return;
+            float W = column.rect.width, H = column.rect.height;
+            float cw = Mathf.Min(890, W * 0.88f);
+            int nb = overlayButtons.Length;
+            float bh = 120, gap = 26;
+            float ch = 60 + 110 + 20 + 100 + 30 + nb * (bh + gap) + 40;
+            Ui.Place((RectTransform)overlayCard.transform, W / 2, H / 2, cw, ch);
+            float y = 60;
+            Ui.Place((RectTransform)overlayItems[0].transform, cw / 2, y + 55, cw - 80, 110); y += 130;
+            Ui.Place((RectTransform)overlayItems[1].transform, cw / 2, y + 50, cw - 80, 100); y += 130;
+            int k = 0;
+            foreach (var go in overlayItems.GetRange(2, overlayItems.Count - 2))
+            {
+                var tb = go.transform;
+                var face = tb.Find("Face").GetComponent<Image>();
+                var shadow = tb.Find("Shadow").GetComponent<Image>();
+                var label = face.transform.Find("Label").GetComponent<Text>();
+                Ui.PlaceButton(new Ui.ToyButton { Root = (RectTransform)tb, Face = face, Shadow = shadow, Label = label }, cw / 2, y + bh / 2, cw - 100, bh);
+                y += bh + gap; k++;
+            }
+        }
+    }
+}
