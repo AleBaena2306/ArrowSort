@@ -1,7 +1,7 @@
 {
     "gameName": "ArrowSort",
     "gameDistributionGameId": "",
-    "itchTarget": "alebaena/arrow-sort:html5",
+    "itchTarget": "alebaena/arrowsort:html5",
     "butlerPath": "",
     "interstitialMinSeconds": 180.0,
     "storageKeys": [
