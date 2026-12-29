@@ -31,7 +31,8 @@ namespace ArrowSort
             ReportWin();
             StorePlatform.GameplayStop();
             StorePlatform.Happytime();
-            sfx.Play(880, 0.3f, Sfx.Wave.Triangle);
+            sfx.Clip("jingles-pizzicato_00", 0.8f);
+            WinBurst();
             Haptics.Pulse(60);
             int reward = Reward;
             var buttons = new List<(string, Action, bool)>();
@@ -44,6 +45,7 @@ namespace ArrowSort
         {
             prog.coins += coins;
             prog.Save();
+            sfx.Clip("confirmation_002", 0.7f);
             Analytics.Log("coins_earned", ("level", level.Number), ("amount", coins), ("source", coins > Reward ? "reward_x3" : "level"));
             int next = level.Number + 1;
             HideOverlay();
@@ -54,7 +56,7 @@ namespace ArrowSort
         private void ShowFail()
         {
             StorePlatform.GameplayStop();
-            sfx.Play(180, 0.3f, Sfx.Wave.Triangle);
+            sfx.Clip("error_006", 0.7f);
             var buttons = new List<(string, Action, bool)>();
             if (prog.slotBoosters > 0) buttons.Add((Loc.T("continue_booster", prog.slotBoosters), (Action)ContinueWithBooster, true));
             else buttons.Add((Loc.T("continue_coins", Progress.BoosterPrice), (Action)ContinueWithCoins, true));

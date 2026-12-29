@@ -134,7 +134,8 @@ namespace ArrowSort
                             g.Arc = Random.Range(80f, 215f);
                             g.Img.color = Look.Shade(Look.Sand[s.Color], Random.Range(-0.25f, 0.25f));
                         }
-                        if (k % 2 == 0) scheduled.Add((t0 + dur, 600 + k * 25, 0.05f, Sfx.Wave.Triangle));
+                        if (k % 2 == 0) scheduled.Add((t0 + dur, k, 0f, Sfx.Wave.Triangle));
+                        sparkAt.Add((t0 + dur, s.Pixel, s.Color));
                         k++;
                         break;
                     }
@@ -170,6 +171,9 @@ namespace ArrowSort
             foreach (var g in grains) { g.Active = false; g.Img.gameObject.SetActive(false); pool.Push(g); }
             grains.Clear();
             scheduled.Clear();
+            sparkAt.Clear();
+            foreach (var p in sparks) Destroy(p.img.gameObject);
+            sparks.Clear();
             reserveVis.Clear();
             lastFailAt = winAt = -1;
         }
@@ -234,8 +238,62 @@ namespace ArrowSort
                 if (now < scheduled[i].at) continue;
                 var s = scheduled[i];
                 scheduled.RemoveAt(i);
-                sfx.Play(s.freq, s.dur, s.wave);
+                sfx.Grain((int)s.freq);
             }
+            for (int i = sparkAt.Count - 1; i >= 0; i--)
+            {
+                if (now < sparkAt[i].at) continue;
+                var e = sparkAt[i];
+                sparkAt.RemoveAt(i);
+                if (Random.value < 0.35f) Burst(PixelCenter(e.pixel), Look.Sand[e.color], 2, 26f, 0.45f, false);
+            }
+            UpdateSparks(now);
+        }
+
+        // ---------------- Destellos (Particle Pack de Kenney) ----------------
+        private readonly List<(float at, int pixel, int color)> sparkAt = new List<(float, int, int)>();
+        private class Spark { public Image img; public Vector2 pos, vel; public float t0, life, size, spin; }
+        private readonly List<Spark> sparks = new List<Spark>();
+
+        private void Burst(Vector2 at, Color color, int count, float speed, float life, bool stars)
+        {
+            var sprite = Look.Kenney(stars ? "Fx/star_06" : "Fx/spark_04");
+            if (sprite == null) return;
+            float now = Time.unscaledTime;
+            for (int i = 0; i < count; i++)
+            {
+                var img = Ui.Image("Spark", fxLayer, sprite, color);
+                img.raycastTarget = false;
+                float a = Random.Range(0f, Mathf.PI * 2f), v = speed * Random.Range(0.6f, 1.4f);
+                sparks.Add(new Spark { img = img, pos = at, vel = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * v, t0 = now, life = life * Random.Range(0.8f, 1.2f),
+                                       size = stars ? Random.Range(60f, 110f) : Random.Range(40f, 70f), spin = Random.Range(-240f, 240f) });
+            }
+        }
+
+        private void UpdateSparks(float now)
+        {
+            for (int i = sparks.Count - 1; i >= 0; i--)
+            {
+                var p = sparks[i];
+                float t = (now - p.t0) / p.life;
+                if (t >= 1f) { Destroy(p.img.gameObject); sparks.RemoveAt(i); continue; }
+                var rt = (RectTransform)p.img.transform;
+                float dt = now - p.t0;
+                var pos = p.pos + p.vel * dt * 6f + new Vector2(0, 260f * dt * dt);   // y hacia abajo
+                float sz = p.size * (t < 0.2f ? t / 0.2f : 1f - (t - 0.2f) / 0.8f * 0.6f);
+                Ui.Place(rt, pos.x, pos.y, sz, sz);
+                rt.localEulerAngles = new Vector3(0, 0, p.spin * (now - p.t0));
+                var c = p.img.color; c.a = 1f - t * t; p.img.color = c;
+            }
+        }
+
+        // Confeti de estrellas al completar el cuadro
+        private void WinBurst()
+        {
+            var P = level.Picture;
+            Vector2 c = new Vector2(L.fx + P.Width * L.px / 2f, L.fy + P.Height * L.px / 2f);
+            for (int i = 0; i < Look.Sand.Length; i++) Burst(c, Look.Sand[i], 5, 120f, 1.3f, true);
+            Burst(c, Color.white, 6, 90f, 1.0f, false);
         }
 
         private int SlotOf(int color)

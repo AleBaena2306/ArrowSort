@@ -80,7 +80,7 @@ namespace ArrowSort
         {
             public RectTransform Root;
             public Button Button;
-            public Image Face, Shadow;
+            public Image Face, Shadow, Icon;
             public Text Label;
             public bool Interactable
             {
@@ -89,12 +89,20 @@ namespace ArrowSort
             }
         }
 
-        public static ToyButton Button(string name, Transform parent, string label, Color face, Color ink, float fontSize, Action onClick)
+        public static ToyButton Button(string name, Transform parent, string label, Color face, Color ink, float fontSize, Action onClick,
+                                       Sprite kenney = null)
         {
             var root = Node(name, parent);
             root.gameObject.AddComponent<CanvasGroup>();
             var shadow = Rounded("Shadow", root, new Color(0, 0, 0, 0.25f), 40);
-            var faceImg = Rounded("Face", root, face, 40, raycast: true);
+            Image faceImg;
+            if (kenney != null)
+            {
+                // Botón del UI Pack de Kenney: ya trae el relieve, así que sin sombra propia
+                shadow.enabled = false;
+                faceImg = Image("Face", root, kenney, Color.white, raycast: true);
+            }
+            else faceImg = Rounded("Face", root, face, 40, raycast: true);
             var b = faceImg.gameObject.AddComponent<Button>();
             b.transition = Selectable.Transition.None;
             var txt = Text("Label", faceImg.transform, label, fontSize, ink, black: true);
@@ -108,6 +116,15 @@ namespace ArrowSort
             return tb;
         }
 
+        // Icono a la izquierda del texto (vidas, monedas)
+        public static Image AddIcon(ToyButton b, Sprite sprite, Color color)
+        {
+            var icon = Image("Icon", b.Face.transform, sprite, color);
+            icon.preserveAspect = true;
+            b.Icon = icon;
+            return icon;
+        }
+
         public static void PlaceButton(ToyButton b, float x, float y, float w, float h)
         {
             Place(b.Root, x, y, w, h);
@@ -115,8 +132,19 @@ namespace ArrowSort
             var s = (RectTransform)b.Shadow.transform;
             Stretch(s);
             s.offsetMin = new Vector2(0, -10); s.offsetMax = new Vector2(0, -10);
-            SetRadius(b.Face, h * 0.33f);
+            if (b.Face.sprite == Look.Rounded) SetRadius(b.Face, h * 0.33f);
+            else b.Face.pixelsPerUnitMultiplier = Look.ButtonBorder.x / Mathf.Max(8f, h * 0.2f);
             SetRadius(b.Shadow, h * 0.33f);
+            if (b.Icon != null)
+            {
+                float isz = h * 0.56f;
+                var irt = (RectTransform)b.Icon.transform;
+                irt.anchorMin = irt.anchorMax = new Vector2(0, 0.5f);
+                irt.sizeDelta = new Vector2(isz, isz);
+                irt.anchoredPosition = new Vector2(h * 0.18f + isz / 2, h * 0.04f);
+                var lrt = (RectTransform)b.Label.transform;
+                lrt.offsetMin = new Vector2(h * 0.18f + isz + 8, 4);
+            }
         }
     }
 

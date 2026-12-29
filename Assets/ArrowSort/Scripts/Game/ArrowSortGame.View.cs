@@ -41,6 +41,7 @@ namespace ArrowSort
         private bool overlayOpen;
 
         private bool dirtyLayout = true;
+        private RawImage pattern;
         private Vector2 lastScreen;
         private Rect lastSafe;
 
@@ -63,12 +64,26 @@ namespace ArrowSort
 
             var bg = Ui.Image("Background", cgo.transform, Look.White, Look.Background);
             Ui.Stretch((RectTransform)bg.transform);
+            // Dunas suaves de fondo (Pattern Pack de Kenney, en mosaico)
+            var patTex = Resources.Load<Texture2D>("Kenney/UI/pattern_waves");
+            if (patTex != null)
+            {
+                patTex.wrapMode = TextureWrapMode.Repeat;
+                var pgo = Ui.Node("Dunes", cgo.transform);
+                Ui.Stretch(pgo);
+                pattern = pgo.gameObject.AddComponent<RawImage>();
+                pattern.texture = patTex;
+                pattern.color = new Color(0.78f, 0.45f, 0.05f, 0.13f);
+                pattern.raycastTarget = false;
+            }
             root = Ui.Node("Root", cgo.transform);
             Ui.Stretch(root);
             column = Ui.Node("Column", root);
 
-            livesPill = Ui.Button("Lives", column, "5", Look.Plate, Look.Ink, 40, () => { if (!overlayOpen && !prog.HasLife) ShowNoLives(); });
-            coinsPill = Ui.Button("Coins", column, "300", Look.Plate, Look.Ink, 40, () => { if (!overlayOpen || noLivesOpen) ShowShop(); });
+            livesPill = Ui.Button("Lives", column, "5", Look.Plate, Look.Ink, 40, () => { if (!overlayOpen && !prog.HasLife) ShowNoLives(); }, Look.ButtonGrey);
+            coinsPill = Ui.Button("Coins", column, "300", Look.Plate, Look.Ink, 40, () => { if (!overlayOpen || noLivesOpen) ShowShop(); }, Look.ButtonGrey);
+            var heart = Look.Kenney("Icons/suit_hearts"); if (heart != null) Ui.AddIcon(livesPill, heart, Look.Danger);
+            var coin = Look.Kenney("Icons/coin"); if (coin != null) Ui.AddIcon(coinsPill, coin, Look.Gold);
             hardTag = Ui.Node("HardTag", column);
             hardTagBg = Ui.Rounded("Bg", hardTag, Look.Danger, 30);
             Ui.Stretch((RectTransform)hardTagBg.transform);
@@ -99,9 +114,9 @@ namespace ArrowSort
 
             fxLayer = Ui.Node("Fx", stage);
 
-            undoBtn = Ui.Button("Undo", column, "Deshacer", Look.Ink, Look.Cream, 40, UseUndo);
-            slotBtn = Ui.Button("Slot", column, "+1 reserva", Look.Ink, Look.Cream, 40, UseSlot);
-            restartBtn = Ui.Button("Restart", column, "Reiniciar", Look.Ink, Look.Cream, 40, AskRestart);
+            undoBtn = Ui.Button("Undo", column, "Undo", Look.Ink, Color.white, 40, () => { sfx.Click(); UseUndo(); }, Look.ButtonBlue);
+            slotBtn = Ui.Button("Slot", column, "+1 slot", Look.Ink, Color.white, 40, () => { sfx.Click(); UseSlot(); }, Look.ButtonBlue);
+            restartBtn = Ui.Button("Restart", column, "Restart", Look.Ink, Color.white, 40, () => { sfx.Click(); AskRestart(); }, Look.ButtonBlue);
             footer = Ui.Text("Footer", column, Loc.T("footer"), 32, new Color(Look.Ink.r, Look.Ink.g, Look.Ink.b, 0.7f));
             footer.raycastTarget = true;   // tocar el pie cambia de idioma (inglés / español)
             footer.gameObject.AddComponent<Button>().onClick.AddListener(ToggleLanguage);
@@ -135,6 +150,7 @@ namespace ArrowSort
             float H = full.y - top - bottom;
             float W = Mathf.Min(full.x, H * 0.62f);   // en pantallas anchas, una columna vertical centrada
             Ui.Place(column, full.x / 2, top + H / 2, W, H);
+            if (pattern != null) pattern.uvRect = new Rect(0, 0, full.x / 360f, full.y / 360f);
 
             float pad = 36;
             float pillW = Mathf.Min(270, (W - 2 * pad) * 0.3f);
@@ -312,11 +328,12 @@ namespace ArrowSort
             overlayItems.Add(t.gameObject); overlayItems.Add(b.gameObject);
             foreach (var (text, action, primary) in buttons)
             {
-                var btn = Ui.Button("Button", overlayCard.transform, text, primary ? Look.Ink : Look.Dot, primary ? Look.Cream : Look.Ink, 40, () =>
+                var btn = Ui.Button("Button", overlayCard.transform, text, primary ? Look.Ink : Look.Dot, primary ? Color.white : Look.Ink, 40, () =>
                 {
                     if (KovusPride.Publishing.StorePlatform.AdShowing) return;
+                    sfx.Click();
                     action?.Invoke();
-                });
+                }, primary ? Look.ButtonGreen : Look.ButtonGrey);
                 overlayItems.Add(btn.Root.gameObject);
             }
             overlay.gameObject.SetActive(true);

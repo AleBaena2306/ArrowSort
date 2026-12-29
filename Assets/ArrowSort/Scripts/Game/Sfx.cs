@@ -2,8 +2,8 @@ using UnityEngine;
 
 namespace ArrowSort
 {
-    // Sonidos provisionales generados por código (los mismos tonos que el prototipo). Se sustituirán por sonidos de
-    // arena reales elegidos en una página de audición (GDD, sección 10).
+    // Sonidos: muestras de Kenney (CC0, Resources/Kenney/Audio) y, como reserva, tonos generados por código.
+    // Música de fondo en bucle (Kenney Music Loops). La lista definitiva la puede cambiar Alejandro.
     public sealed class Sfx : MonoBehaviour
     {
         public enum Wave { Sine, Triangle, Square }
@@ -13,6 +13,52 @@ namespace ArrowSort
         private AudioSource[] sources;
         private int next;
         public static bool Muted;
+
+        private readonly System.Collections.Generic.Dictionary<string, AudioClip> samples = new System.Collections.Generic.Dictionary<string, AudioClip>();
+        private AudioSource music;
+        private static readonly string[] Grains = { "footstep_snow_000", "footstep_snow_001", "footstep_snow_002" };
+
+        private AudioClip Sample(string name)
+        {
+            if (!samples.TryGetValue(name, out var c)) { c = Resources.Load<AudioClip>("Kenney/Audio/" + name); samples[name] = c; }
+            return c;
+        }
+
+        // Muestra de Kenney; si no existe, no suena nada
+        public void Clip(string name, float volume = 1f, float pitch = 1f)
+        {
+            if (Muted) return;
+            var clip = Sample(name);
+            if (clip == null) return;
+            var src = sources[next];
+            next = (next + 1) % sources.Length;
+            src.Stop();
+            src.clip = clip;
+            src.pitch = pitch;
+            src.volume = volume;
+            src.Play();
+        }
+
+        public void Click() => Clip("select_003", 0.6f);
+
+        // Grano de arena al llegar al cuadro: crujido con tono que sube con la fila
+        public void Grain(int k) => Clip(Grains[Random.Range(0, Grains.Length)], 0.32f, 1.25f + Mathf.Min(k, 12) * 0.035f + Random.Range(-0.05f, 0.05f));
+
+        public void StartMusic(string name = "music_farm_frolics", float volume = 0.28f)
+        {
+            var clip = Sample(name);
+            if (clip == null) return;
+            if (music == null) { music = gameObject.AddComponent<AudioSource>(); music.loop = true; music.playOnAwake = false; }
+            music.clip = clip; music.volume = volume;
+            music.mute = Muted;
+            music.Play();
+        }
+
+        public void SetMuted(bool muted)
+        {
+            Muted = muted;
+            if (music != null) music.mute = muted;
+        }
 
         public static Sfx Create(Transform parent)
         {

@@ -57,6 +57,25 @@ namespace ArrowSort
             return Mathf.Clamp01(half - Mathf.Abs(py) + 0.5f) * Mathf.Clamp01(px);
         }, Vector4.zero));
 
+        // ---------------- Assets de Kenney (CC0, Assets/ArrowSort/Resources/Kenney) ----------------
+        private static readonly System.Collections.Generic.Dictionary<string, Sprite> kenney = new System.Collections.Generic.Dictionary<string, Sprite>();
+
+        // Sprite de Kenney; border en texels para los botones de 9 cortes. null si falta (se usa el dibujado por código)
+        public static Sprite Kenney(string path, Vector4 border = default)
+        {
+            if (kenney.TryGetValue(path, out var s)) return s;
+            var tex = Resources.Load<Texture2D>("Kenney/" + path);
+            s = tex == null ? null : Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, border);
+            kenney[path] = s;
+            return s;
+        }
+
+        public static readonly Vector4 ButtonBorder = new Vector4(22, 26, 22, 22);   // izquierda, abajo (relieve), derecha, arriba
+        public static Sprite ButtonBlue => Kenney("UI/button_blue", ButtonBorder);
+        public static Sprite ButtonGreen => Kenney("UI/button_green", ButtonBorder);
+        public static Sprite ButtonGrey => Kenney("UI/button_grey", ButtonBorder);
+        public static readonly Color Gold = new Color32(0xFF, 0xC2, 0x1A, 255);
+
         public static Sprite White => white ? white : (white = Make(4, 4, (x, y) => 1f, Vector4.zero));
 
         private static float RoundedAlpha(int x, int y, int w, int h, int r)

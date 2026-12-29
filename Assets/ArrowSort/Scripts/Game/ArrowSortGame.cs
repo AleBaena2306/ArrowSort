@@ -51,10 +51,11 @@ namespace ArrowSort
 
             StorePlatform.Init();
             StorePlatform.PauseRequested += paused => { if (paused) StorePlatform.GameplayStop(); else if (G != null && G.State == PlayState.Playing && !overlayOpen) StorePlatform.GameplayStart(); };
-            StorePlatform.MuteRequested += muted => Sfx.Muted = muted;
+            StorePlatform.MuteRequested += muted => sfx.SetMuted(muted);
             StorePlatform.InterstitialMinSeconds = 60f;
             StorePlatform.FirstInterstitialSeconds = 60f;
 
+            sfx.StartMusic();
             prog = Progress.Load();
             LoadLevel(Mathf.Max(1, prog.level));
             if (!prog.HasLife) ShowNoLives();
@@ -166,14 +167,14 @@ namespace ArrowSort
             if (result == TapResult.Frozen)
             {
                 view.Animate(AnimKind.Shake, 0.35f, 0.08f);
-                sfx.Play(220, 0.08f, Sfx.Wave.Square, 0.6f);
+                sfx.Clip("impactWood_light_000", 0.7f);
                 Haptics.Pulse(20);
                 return;
             }
             if (result == TapResult.Blocked || (result == TapResult.Lost && G.LostByHearts))
             {
                 view.Animate(AnimKind.Bump, 0.3f, path + 0.3f);
-                sfx.Play(140, 0.15f, Sfx.Wave.Square);
+                sfx.Clip("impactSoft_medium_000", 0.9f);
                 Haptics.Pulse(40);
                 if (result == TapResult.Lost) lastFailAt = Time.time + 0.6f;
                 RefreshHud();
@@ -189,7 +190,7 @@ namespace ArrowSort
                 Mathf.Clamp(head.x + Dir.DC[a.Dir] * (k - 0.5f) * L.cell, L.bx + 16, L.bx + L.B - 16),
                 Mathf.Clamp(head.y + Dir.DR[a.Dir] * (k - 0.5f) * L.cell, L.by + 16, L.by + L.B - 16));
             PlaySteps(exit, dur * 0.45f);
-            sfx.Play(380 + a.Color * 45, 0.1f);
+            sfx.Clip("drop_002", 0.7f, 0.9f + a.Color * 0.06f);
             Haptics.Pulse(12);
 
             if (result == TapResult.Lost) lastFailAt = Time.time + dur + 0.8f;
