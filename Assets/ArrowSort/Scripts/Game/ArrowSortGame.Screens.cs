@@ -35,9 +35,9 @@ namespace ArrowSort
             Haptics.Pulse(60);
             int reward = Reward;
             var buttons = new List<(string, Action, bool)>();
-            if (RewardedReady) buttons.Add(($"Recoger ×3 · {reward * 3} (anuncio)", (Action)(() => Rewarded("reward_x3", () => CollectAndNext(reward * 3))), true));
-            buttons.Add(($"Recoger {reward}", (Action)(() => CollectAndNext(reward)), !RewardedReady));
-            ShowOverlay($"¡{level.Picture.Name} terminado!", () => $"Nivel {level.Number} completado · +{reward} monedas", buttons.ToArray());
+            if (RewardedReady) buttons.Add((Loc.T("collect_x3", reward * 3), (Action)(() => Rewarded("reward_x3", () => CollectAndNext(reward * 3))), true));
+            buttons.Add((Loc.T("collect", reward), (Action)(() => CollectAndNext(reward)), !RewardedReady));
+            ShowOverlay(Loc.T("win_title", Loc.T(level.Picture.Name)), () => Loc.T("win_body", level.Number, reward), buttons.ToArray());
         }
 
         private void CollectAndNext(int coins)
@@ -56,12 +56,12 @@ namespace ArrowSort
             StorePlatform.GameplayStop();
             sfx.Play(180, 0.3f, Sfx.Wave.Triangle);
             var buttons = new List<(string, Action, bool)>();
-            if (prog.slotBoosters > 0) buttons.Add(($"Seguir con +1 reserva ({prog.slotBoosters})", (Action)ContinueWithBooster, true));
-            else buttons.Add(($"Seguir con +1 reserva · {Progress.BoosterPrice} monedas", (Action)ContinueWithCoins, true));
-            if (!freeContinueUsed && RewardedReady) buttons.Add(("Seguir gratis (anuncio)", (Action)(() => Rewarded("continue", ContinueFree)), false));
-            buttons.Add(("Rendirse", (Action)GiveUp, false));
-            ShowOverlay(G.LostByHearts ? "¡Sin corazones!" : "¡Reserva llena!",
-                () => $"Esa arena no tenía dónde caer.\nSi te rindes, pierdes una vida ({LivesText()}).", buttons.ToArray());
+            if (prog.slotBoosters > 0) buttons.Add((Loc.T("continue_booster", prog.slotBoosters), (Action)ContinueWithBooster, true));
+            else buttons.Add((Loc.T("continue_coins", Progress.BoosterPrice), (Action)ContinueWithCoins, true));
+            if (!freeContinueUsed && RewardedReady) buttons.Add((Loc.T("continue_ad"), (Action)(() => Rewarded("continue", ContinueFree)), false));
+            buttons.Add((Loc.T("give_up"), (Action)GiveUp, false));
+            ShowOverlay(G.LostByHearts ? Loc.T("fail_hearts") : Loc.T("fail_reserve"),
+                () => Loc.T("fail_body", LivesText()), buttons.ToArray());
             Analytics.Log("fail_offer_show", ("level", level.Number), ("coins", prog.coins));
         }
 
@@ -103,8 +103,8 @@ namespace ArrowSort
         {
             prog.Tick();
             if (!prog.HasLife) { ShowNoLives(); return; }
-            ShowOverlay($"Nivel {level.Number}", () => $"Te quedan {LivesText()}.",
-                ("Reintentar", (Action)(() => TryStartLevel(level.Number)), true));
+            ShowOverlay(Loc.T("level", level.Number), () => Loc.T("retry_body", LivesText()),
+                (Loc.T("retry"), (Action)(() => TryStartLevel(level.Number)), true));
         }
 
         // ---------------- Reiniciar (cuesta una vida) ----------------
@@ -112,9 +112,9 @@ namespace ArrowSort
         {
             if (G == null || G.State == PlayState.Won) return;
             if (G.Moves == 0) return;   // aún no ha tocado nada: no hay nada que reiniciar
-            ShowOverlay("¿Reiniciar el nivel?", () => $"Perderás una vida ({LivesText()}).",
-                ("Reiniciar", (Action)(() => { ReportQuitIfPlaying(); lastReported = 3; prog.LoseLife(); TryStartLevel(level.Number); }), true),
-                ("Seguir jugando", (Action)(() => { HideOverlay(); StorePlatform.GameplayStart(); }), false));
+            ShowOverlay(Loc.T("restart_title"), () => Loc.T("restart_body", LivesText()),
+                (Loc.T("restart"), (Action)(() => { ReportQuitIfPlaying(); lastReported = 3; prog.LoseLife(); TryStartLevel(level.Number); }), true),
+                (Loc.T("keep_playing"), (Action)(() => { HideOverlay(); StorePlatform.GameplayStart(); }), false));
         }
 
         // ---------------- Sin vidas ----------------
@@ -122,16 +122,16 @@ namespace ArrowSort
         {
             StorePlatform.GameplayStop();
             var buttons = new List<(string, Action, bool)>();
-            if (RewardedReady) buttons.Add(("+1 vida (anuncio)", (Action)(() => Rewarded("life", () => { prog.AddLives(1); LivesRecovered(); })), true));
-            buttons.Add(($"Llenar vidas · {Progress.RefillPrice} monedas", (Action)(() =>
+            if (RewardedReady) buttons.Add((Loc.T("life_ad"), (Action)(() => Rewarded("life", () => { prog.AddLives(1); LivesRecovered(); })), true));
+            buttons.Add((Loc.T("refill", Progress.RefillPrice), (Action)(() =>
             {
                 if (!prog.Spend(Progress.RefillPrice)) { ShowShop(); return; }
                 prog.AddLives(Progress.MaxLives);
                 Analytics.Log("lives_refill", ("via", "coins"));
                 LivesRecovered();
             }), !RewardedReady));
-            buttons.Add(("Tienda", (Action)ShowShop, false));
-            ShowOverlay("Sin vidas", () => prog.HasLife ? "¡Ya tienes una vida!" : $"Siguiente vida en {Progress.Clock(prog.TimeToNextLife)}", buttons.ToArray());
+            buttons.Add((Loc.T("shop"), (Action)ShowShop, false));
+            ShowOverlay(Loc.T("no_lives"), () => prog.HasLife ? Loc.T("life_ready") : Loc.T("next_life", Progress.Clock(prog.TimeToNextLife)), buttons.ToArray());
             noLivesOpen = true;
         }
 
@@ -148,19 +148,19 @@ namespace ArrowSort
         private void ShowShop()
         {
             var buttons = new List<(string, Action, bool)>();
-            if (RewardedReady) buttons.Add(("Monedas gratis · +100 (anuncio)", (Action)(() => Rewarded("free_coins", () => { prog.coins += 100; prog.Save(); RefreshHud(); })), true));
+            if (RewardedReady) buttons.Add((Loc.T("free_coins"), (Action)(() => Rewarded("free_coins", () => { prog.coins += 100; prog.Save(); RefreshHud(); })), true));
             if (Catalog.PurchasesAvailable)
             {
                 foreach (var p in Catalog.All)
                 {
                     var product = p;
                     if (product.NoAds && prog.noAds && product.Coins <= 500) continue;
-                    buttons.Add(($"{product.Name} · {product.Price}\n{product.Description}", (Action)(() => Buy(product)), false));
+                    buttons.Add(($"{Catalog.Name(product)} · {product.Price}\n{Catalog.Description(product)}", (Action)(() => Buy(product)), false));
                 }
             }
-            buttons.Add(("Cerrar", (Action)CloseShop, false));
-            string note = Catalog.PurchasesAvailable ? "Compras simuladas en el Editor." : "Las compras llegarán con la versión de Android.";
-            ShowOverlay("Tienda", () => $"Tienes {prog.coins} monedas · {note}", buttons.ToArray());
+            buttons.Add((Loc.T("close"), (Action)CloseShop, false));
+            string note = Catalog.PurchasesAvailable ? Loc.T("shop_editor") : Loc.T("shop_soon");
+            ShowOverlay(Loc.T("shop"), () => Loc.T("shop_body", prog.coins, note), buttons.ToArray());
             shopOpen = true;
         }
 
@@ -188,8 +188,8 @@ namespace ArrowSort
 
         private string LivesText()
         {
-            if (prog.InfiniteLives) return "vidas infinitas";
-            return prog.lives == 1 ? "1 vida" : $"{prog.lives} vidas";
+            if (prog.InfiniteLives) return Loc.T("lives_inf");
+            return prog.lives == 1 ? Loc.T("lives_1") : Loc.T("lives_n", prog.lives);
         }
     }
 }

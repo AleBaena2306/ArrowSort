@@ -89,13 +89,10 @@ namespace ArrowSort
             BuildBoard();
             HideOverlay();
             hardTag.gameObject.SetActive(level.Hard);
-            hardTagText.text = level.SuperHard ? "Muy difícil" : "Difícil";
-            hint.text = number == 1 ? "Toca una flecha con el camino libre: su arena pinta el cuadro."
-                      : number == 2 ? "La arena cae de abajo arriba: solo entra donde su color tiene apoyo."
-                      : number == 3 ? "Si no cabe, va a la reserva. ¡Que no se llene!"
-                      : number == 12 ? "Las flechas «?» muestran su color cuando tienen el camino libre."
-                      : number == 18 ? "El hielo se rompe cuando salen tantas flechas como marca."
-                      : number == 32 ? "El candado se abre cuando salen tantas flechas de su color como marca." : "";
+            hardTagText.text = Loc.T(level.SuperHard ? "super_hard" : "hard");
+            restartBtn.Label.text = Loc.T("restart");
+            footer.text = Loc.T("footer");
+            hint.text = number == 1 || number == 2 || number == 3 || number == 12 || number == 18 || number == 32 ? Loc.T("hint" + number) : "";
             dirtyLayout = true;
             RefreshHud();
 
@@ -197,6 +194,20 @@ namespace ArrowSort
 
             if (result == TapResult.Lost) lastFailAt = Time.time + dur + 0.8f;
             else if (result == TapResult.Won) winAt = Mathf.Max(Time.time, LastShowTime()) + 0.7f;
+            RefreshHud();
+        }
+
+        // ---------------- Idioma ----------------
+        private void ToggleLanguage()
+        {
+            Loc.Lang = (Loc.Lang + 1) % Loc.Languages.Length;
+            Analytics.Log("language_change", ("lang", Loc.Code));
+            if (level == null) return;
+            int n = level.Number;
+            hint.text = n == 1 || n == 2 || n == 3 || n == 12 || n == 18 || n == 32 ? Loc.T("hint" + n) : "";
+            hardTagText.text = Loc.T(level.SuperHard ? "super_hard" : "hard");
+            restartBtn.Label.text = Loc.T("restart");
+            footer.text = Loc.T("footer");
             RefreshHud();
         }
 

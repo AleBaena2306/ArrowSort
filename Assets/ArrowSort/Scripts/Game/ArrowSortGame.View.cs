@@ -102,7 +102,9 @@ namespace ArrowSort
             undoBtn = Ui.Button("Undo", column, "Deshacer", Look.Ink, Look.Cream, 40, UseUndo);
             slotBtn = Ui.Button("Slot", column, "+1 reserva", Look.Ink, Look.Cream, 40, UseSlot);
             restartBtn = Ui.Button("Restart", column, "Reiniciar", Look.Ink, Look.Cream, 40, AskRestart);
-            footer = Ui.Text("Footer", column, "Kovu's Pride · prototipo", 30, new Color(Look.Ink.r, Look.Ink.g, Look.Ink.b, 0.6f));
+            footer = Ui.Text("Footer", column, Loc.T("footer"), 32, new Color(Look.Ink.r, Look.Ink.g, Look.Ink.b, 0.7f));
+            footer.raycastTarget = true;   // tocar el pie cambia de idioma (inglés / español)
+            footer.gameObject.AddComponent<Button>().onClick.AddListener(ToggleLanguage);
 
             // Superposición de victoria / derrota
             overlay = Ui.Node("Overlay", column);
@@ -271,23 +273,23 @@ namespace ArrowSort
                     Ui.Place((RectTransform)v.Fill.transform, L.br, L.br, d, d);
                 }
             }
-            reserveLabel.text = $"Reserva {G.Reserve.Count}/{G.ReserveCapacity}";
+            reserveLabel.text = Loc.T("reserve", G.Reserve.Count, G.ReserveCapacity);
         }
 
         // ---------------- HUD ----------------
         private void RefreshHud()
         {
             if (G == null || prog == null) return;
-            livesPill.Label.text = prog.InfiniteLives ? $"Infinitas · {Progress.Clock(prog.InfiniteLeft)}"
-                : prog.lives >= Progress.MaxLives ? $"Vidas {prog.lives}" : $"Vidas {prog.lives} · {Progress.Clock(prog.TimeToNextLife)}";
-            coinsPill.Label.text = $"{prog.coins} monedas  +";
-            levelLabel.text = cfg.hearts > 0 ? $"Nivel {level.Number} · ♥{Mathf.Max(0, G.HeartsLeft)}" : $"Nivel {level.Number}";
+            livesPill.Label.text = prog.InfiniteLives ? Loc.T("lives_infinite", Progress.Clock(prog.InfiniteLeft))
+                : prog.lives >= Progress.MaxLives ? Loc.T("lives", prog.lives) : Loc.T("lives_timer", prog.lives, Progress.Clock(prog.TimeToNextLife));
+            coinsPill.Label.text = Loc.T("coins_pill", prog.coins);
+            levelLabel.text = cfg.hearts > 0 ? Loc.T("level", level.Number) + $" · ♥{Mathf.Max(0, G.HeartsLeft)}" : Loc.T("level", level.Number);
 
             bool undoOpen = level.Number >= UndoUnlockLevel, slotOpen = level.Number >= SlotUnlockLevel;
-            undoBtn.Label.text = !undoOpen ? $"Deshacer\nnivel {UndoUnlockLevel}"
-                : prog.undoBoosters > 0 ? $"Deshacer · {prog.undoBoosters}" : $"Deshacer\n{Progress.BoosterPrice}";
-            slotBtn.Label.text = !slotOpen ? $"+1 reserva\nnivel {SlotUnlockLevel}"
-                : prog.slotBoosters > 0 ? $"+1 reserva · {prog.slotBoosters}" : $"+1 reserva\n{Progress.BoosterPrice}";
+            undoBtn.Label.text = !undoOpen ? Loc.T("unlock_at", Loc.T("undo"), UndoUnlockLevel)
+                : prog.undoBoosters > 0 ? $"{Loc.T("undo")} · {prog.undoBoosters}" : $"{Loc.T("undo")}\n{Progress.BoosterPrice}";
+            slotBtn.Label.text = !slotOpen ? Loc.T("unlock_at", Loc.T("slot"), SlotUnlockLevel)
+                : prog.slotBoosters > 0 ? $"{Loc.T("slot")} · {prog.slotBoosters}" : $"{Loc.T("slot")}\n{Progress.BoosterPrice}";
             undoBtn.Interactable = undoOpen && G.CanUndo && G.State != PlayState.Won;
             slotBtn.Interactable = slotOpen && G.State == PlayState.Playing;
             restartBtn.Interactable = G.State == PlayState.Playing && G.Moves > 0;

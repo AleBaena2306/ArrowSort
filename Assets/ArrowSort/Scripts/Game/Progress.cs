@@ -126,6 +126,9 @@ namespace ArrowSort
             new Product { Id = "arrowsort.gift", Name = "Regalo del museo", Price = "19,99 $", Coins = 12000, Undo = 5, Slots = 5, InfiniteHours = 24, Description = "12.000 monedas, 5 de cada potenciador y 24 h de vidas infinitas" },
         };
 
+        public static string Name(Product p) { var s = Loc.T(p.Id); int i = s.IndexOf('|'); return i < 0 ? p.Name : s.Substring(0, i); }
+        public static string Description(Product p) { var s = Loc.T(p.Id); int i = s.IndexOf('|'); return i < 0 ? p.Description : s.Substring(i + 1); }
+
         public static void Grant(Progress p, Product product)
         {
             p.coins += product.Coins;
