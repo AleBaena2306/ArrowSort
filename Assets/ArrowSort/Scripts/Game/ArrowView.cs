@@ -130,6 +130,10 @@ namespace ArrowSort
             Vector2 badgeAt = def.Cells.Length == 1 ? tail - dirV * cell * 0.2f : tail;
             Ui.Place((RectTransform)badge.transform, badgeAt.x, badgeAt.y, rad * 2, rad * 2);
             Ui.Place((RectTransform)count.transform, rad, rad, rad * 2.2f, rad * 1.9f);
+            // El número escala con la etiqueta; sin esto uGUI lo oculta cuando no cabe
+            count.fontSize = Mathf.Max(14, Mathf.RoundToInt(rad * 1.25f));
+            count.horizontalOverflow = HorizontalWrapMode.Overflow;
+            count.verticalOverflow = VerticalWrapMode.Overflow;
         }
 
         public void Animate(AnimKind kind, float duration, float distance)
